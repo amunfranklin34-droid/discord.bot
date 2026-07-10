@@ -1,0 +1,293 @@
+import discord
+from discord.ext import commands
+import random
+import datetime
+
+# Setup Intents (Make sure these are enabled in your Discord Developer Portal!)
+intents = discord.Intents.default()
+intents.message_content = True
+intents.members = True
+
+bot = commands.Bot(command_prefix="!", intents=intents)
+
+# In-memory warning storage (Dictionary)
+# Format: {guild_id: {user_id: ["Warning 1", "Warning 2"]}}
+warnings_db = {}
+
+@bot.event
+async def on_ready():
+    print(f'Logged in as {bot.user} (ID: {bot.user.id})')
+    print('Ready to handle 45 commands!')
+
+# ==========================================
+# 🛡️ MANAGEMENT & MODERATION COMMANDS (12)
+# ==========================================
+
+@bot.command() # 1
+@commands.has_permissions(kick_members=True)
+async def kick(ctx, member: discord.Member, *, reason="No reason provided"):
+    await member.kick(reason=reason)
+    await ctx.send(f"👢 Kicked {member.mention}. Reason: {reason}")
+
+@bot.command() # 2
+@commands.has_permissions(ban_members=True)
+async def ban(ctx, member: discord.Member, *, reason="No reason provided"):
+    await member.ban(reason=reason)
+    await ctx.send(f"🔨 Banned {member.mention}. Reason: {reason}")
+
+@bot.command() # 3
+@commands.has_permissions(ban_members=True)
+async def unban(ctx, user_id: int):
+    user = await bot.fetch_user(user_id)
+    await ctx.guild.unban(user)
+    await ctx.send(f"✅ Unbanned {user.name}.")
+
+@bot.command() # 4
+@commands.has_permissions(manage_messages=True)
+async def purge(ctx, amount: int):
+    await ctx.channel.purge(limit=amount + 1)
+    await ctx.send(f"🗑️ Purged {amount} messages.", delete_after=3)
+
+@bot.command() # 5
+@commands.has_permissions(manage_channels=True)
+async def lock(ctx):
+    await ctx.channel.set_permissions(ctx.guild.default_role, send_messages=False)
+    await ctx.send("🔒 Channel locked.")
+
+@bot.command() # 6
+@commands.has_permissions(manage_channels=True)
+async def unlock(ctx):
+    await ctx.channel.set_permissions(ctx.guild.default_role, send_messages=True)
+    await ctx.send("🔓 Channel unlocked.")
+
+@bot.command() # 7
+@commands.has_permissions(manage_channels=True)
+async def slowmode(ctx, seconds: int):
+    await ctx.channel.edit(slowmode_delay=seconds)
+    await ctx.send(f"⏱️ Slowmode set to {seconds} seconds.")
+
+@bot.command() # 8
+@commands.has_permissions(manage_roles=True)
+async def addrole(ctx, member: discord.Member, role: discord.Role):
+    await member.add_roles(role)
+    await ctx.send(f"✅ Added {role.name} to {member.mention}.")
+
+@bot.command() # 9
+@commands.has_permissions(manage_roles=True)
+async def removerole(ctx, member: discord.Member, role: discord.Role):
+    await member.remove_roles(role)
+    await ctx.send(f"❌ Removed {role.name} from {member.mention}.")
+
+@bot.command() # 10
+@commands.has_permissions(manage_nicknames=True)
+async def setnick(ctx, member: discord.Member, *, nickname: str):
+    await member.edit(nick=nickname)
+    await ctx.send(f"📝 Changed nickname of {member.name} to {nickname}.")
+
+@bot.command() # 11
+@commands.has_permissions(moderate_members=True)
+async def timeout(ctx, member: discord.Member, minutes: int, *, reason="No reason"):
+    duration = datetime.timedelta(minutes=minutes)
+    await member.timeout(duration, reason=reason)
+    await ctx.send(f"⏳ Timed out {member.mention} for {minutes}m. Reason: {reason}")
+
+@bot.command() # 12
+@commands.has_permissions(moderate_members=True)
+async def untimeout(ctx, member: discord.Member):
+    await member.timeout(None)
+    await ctx.send(f"⏱️ Removed timeout from {member.mention}.")
+
+# ==========================================
+# ⚠️ WARNING SYSTEM COMMANDS (4)
+# ==========================================
+
+@bot.command() # 13
+@commands.has_permissions(manage_messages=True)
+async def warn(ctx, member: discord.Member, *, reason):
+    guild_id = ctx.guild.id
+    if guild_id not in warnings_db:
+        warnings_db[guild_id] = {}
+    if member.id not in warnings_db[guild_id]:
+        warnings_db[guild_id][member.id] = []
+    
+    warnings_db[guild_id][member.id].append(reason)
+    await ctx.send(f"⚠️ Warned {member.mention} for: {reason}")
+
+@bot.command() # 14
+async def warnings(ctx, member: discord.Member):
+    guild_id = ctx.guild.id
+    warns = warnings_db.get(guild_id, {}).get(member.id, [])
+    if not warns:
+        await ctx.send(f"✅ {member.mention} has 0 warnings.")
+    else:
+        warn_text = "\n".join([f"{i+1}. {w}" for i, w in enumerate(warns)])
+        await ctx.send(f"⚠️ **Warnings for {member.name}:**\n{warn_text}")
+
+@bot.command() # 15
+@commands.has_permissions(manage_messages=True)
+async def delwarn(ctx, member: discord.Member, index: int):
+    guild_id = ctx.guild.id
+    try:
+        removed = warnings_db[guild_id][member.id].pop(index - 1)
+        await ctx.send(f"🗑️ Removed warning #{index} ('{removed}') from {member.mention}.")
+    except (KeyError, IndexError):
+        await ctx.send("❌ Invalid warning number.")
+
+@bot.command() # 16
+@commands.has_permissions(manage_messages=True)
+async def clearwarns(ctx, member: discord.Member):
+    guild_id = ctx.guild.id
+    if guild_id in warnings_db and member.id in warnings_db[guild_id]:
+        warnings_db[guild_id][member.id] = []
+        await ctx.send(f"✨ Cleared all warnings for {member.mention}.")
+
+# ==========================================
+# 🎉 FUN COMMANDS (19)
+# ==========================================
+
+@bot.command(name="8ball") # 17
+async def _8ball(ctx, *, question):
+    responses = ["It is certain.", "Without a doubt.", "Reply hazy, try again.", "Don't count on it.", "My sources say no."]
+    await ctx.send(f"🎱 {random.choice(responses)}")
+
+@bot.command() # 18
+async def coinflip(ctx):
+    await ctx.send(f"🪙 You flipped: **{random.choice(['Heads', 'Tails'])}**")
+
+@bot.command() # 19
+async def roll(ctx, sides: int = 6):
+    await ctx.send(f"🎲 You rolled a **{random.randint(1, sides)}**!")
+
+@bot.command() # 20
+async def rps(ctx, choice: str):
+    options = ["rock", "paper", "scissors"]
+    if choice.lower() not in options:
+        return await ctx.send("Please choose rock, paper, or scissors.")
+    bot_choice = random.choice(options)
+    await ctx.send(f"I chose **{bot_choice}**! (You chose {choice})")
+
+@bot.command() # 21
+async def joke(ctx):
+    jokes = ["Why don't skeletons fight? They don't have the guts.", "What do you call fake spaghetti? An impasta."]
+    await ctx.send(f"😂 {random.choice(jokes)}")
+
+@bot.command() # 22
+async def fact(ctx):
+    facts = ["Honey never spoils.", "Octopuses have three hearts.", "Bananas are berries, but strawberries aren't."]
+    await ctx.send(f"🧠 **Fun Fact:** {random.choice(facts)}")
+
+@bot.command() # 23
+async def say(ctx, *, message):
+    await ctx.message.delete()
+    await ctx.send(message)
+
+@bot.command() # 24
+async def reverse(ctx, *, text):
+    await ctx.send(text[::-1])
+
+@bot.command() # 25
+async def slap(ctx, member: discord.Member):
+    await ctx.send(f"🤚 {ctx.author.mention} slapped {member.mention}!")
+
+@bot.command() # 26
+async def hug(ctx, member: discord.Member):
+    await ctx.send(f"🫂 {ctx.author.mention} gave {member.mention} a big hug!")
+
+@bot.command() # 27
+async def ship(ctx, member1: discord.Member, member2: discord.Member = None):
+    member2 = member2 or ctx.author
+    rating = random.randint(0, 100)
+    await ctx.send(f"💘 Love rating for {member1.mention} & {member2.mention}: **{rating}%**")
+
+@bot.command() # 28
+async def rate(ctx, *, thing):
+    await ctx.send(f"I rate **{thing}** a solid {random.randint(0, 10)}/10.")
+
+@bot.command() # 29
+async def hack(ctx, member: discord.Member):
+    await ctx.send(f"💻 Hacking {member.name}... Password found: `hunter2`! (Just kidding)")
+
+@bot.command() # 30
+async def choose(ctx, *options):
+    if len(options) < 2:
+        return await ctx.send("Give me at least 2 options! Example: `!choose Apple Banana`")
+    await ctx.send(f"🤔 I choose: **{random.choice(options)}**")
+
+@bot.command() # 31
+async def f(ctx):
+    await ctx.send(f"🕯️ {ctx.author.mention} has paid their respects.")
+
+@bot.command() # 32
+async def mock(ctx, *, text):
+    mocked = "".join(c.upper() if i % 2 == 0 else c.lower() for i, c in enumerate(text))
+    await ctx.send(mocked)
+
+@bot.command() # 33
+async def iq(ctx, member: discord.Member = None):
+    member = member or ctx.author
+    await ctx.send(f"🧠 {member.name}'s IQ is **{random.randint(10, 200)}**.")
+
+@bot.command() # 34
+async def coolness(ctx, member: discord.Member = None):
+    member = member or ctx.author
+    await ctx.send(f"😎 {member.name} is **{random.randint(0, 100)}%** cool.")
+
+@bot.command() # 35
+async def magicword(ctx):
+    await ctx.send("✨ Please? ✨")
+
+# ==========================================
+# 🛠️ UTILITY COMMANDS (10)
+# ==========================================
+
+@bot.command() # 36
+async def ping(ctx):
+    await ctx.send(f"🏓 Pong! Latency: {round(bot.latency * 1000)}ms")
+
+@bot.command() # 37
+async def serverinfo(ctx):
+    guild = ctx.guild
+    await ctx.send(f"🏰 **{guild.name}**\nMembers: {guild.member_count}\nCreated: {guild.created_at.strftime('%Y-%m-%d')}")
+
+@bot.command() # 38
+async def userinfo(ctx, member: discord.Member = None):
+    member = member or ctx.author
+    await ctx.send(f"👤 **{member.name}**\nJoined Server: {member.joined_at.strftime('%Y-%m-%d')}\nTop Role: {member.top_role}")
+
+@bot.command() # 39
+async def avatar(ctx, member: discord.Member = None):
+    member = member or ctx.author
+    await ctx.send(member.display_avatar.url)
+
+@bot.command() # 40
+@commands.has_permissions(manage_messages=True)
+async def poll(ctx, *, question):
+    message = await ctx.send(f"📊 **POLL:** {question}")
+    await message.add_reaction("👍")
+    await message.add_reaction("👎")
+
+@bot.command() # 41
+async def botinfo(ctx):
+    await ctx.send(f"🤖 I am a bot with 45 commands! Running on discord.py.")
+
+@bot.command() # 42
+async def membercount(ctx):
+    await ctx.send(f"👥 This server has **{ctx.guild.member_count}** members.")
+
+@bot.command() # 43
+async def invite(ctx):
+    await ctx.send("🔗 Invite me: (Insert your bot's OAuth2 link here)")
+
+@bot.command() # 44
+async def getid(ctx, member: discord.Member = None):
+    member = member or ctx.author
+    await ctx.send(f"🆔 {member.name}'s ID is: `{member.id}`")
+
+@bot.command() # 45
+async def echo(ctx, channel: discord.TextChannel, *, message):
+    if ctx.author.guild_permissions.manage_messages:
+        await channel.send(message)
+        await ctx.send("✅ Sent!", delete_after=3)
+
+# Start the bot!
+bot.run("MTUyNTE1OTExNzkxNDY0MDUwNQ.GLNUdF.3yaUCSRaUxDSt-7MFPGL37g9kRhIbqdAMagefI")
